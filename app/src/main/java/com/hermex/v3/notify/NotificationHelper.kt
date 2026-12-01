@@ -370,8 +370,16 @@ object NotificationHelper {
         priority: Int,
     ) {
         ensureChannels(context)
-        val sessionId = link?.takeIf { it.startsWith("hermex://session/") }
-            ?.removePrefix("hermex://session/")
+        // v0.8.4: turnwatch publishes with TURNWATCH_CLICK_SCHEME=hermesagent://,
+        // but this parser only knew hermex:// — every server push silently lost
+        // its session deep link and tapped to the session list instead. Accept
+        // both schemes; the app owns its routes, the server's choice is irrelevant.
+        val sessionId = link
+            ?.let { l ->
+                listOf("hermex://session/", "hermesagent://session/")
+                    .firstOrNull { l.startsWith(it) }
+                    ?.let { l.removePrefix(it) }
+            }
         if (sessionId != null) {
             // v0.1.901: the published title is "Turn finished | <chat title>". Passing it
             // through as a SESSION title made this card read differently from the app's

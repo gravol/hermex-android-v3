@@ -63,8 +63,10 @@ import java.util.concurrent.TimeUnit
  *    and never reaches the message JSON.
  *
  * Design (docs/NATIVE_NTFY_DELIVERY_PLAN.md):
- *  - foreground service (dataSync, like WsKeepaliveService) + persistent
- *    low-importance "Notifications connected" indicator (Android requires it)
+ *  - foreground service (specialUse since v0.8.4 — dataSync FGS is force-stopped
+ *    on swipe-to-kill by Android 14+, which silently killed every push when the
+ *    app was closed) + persistent low-importance "Notifications connected"
+ *    indicator (Android requires it)
  *  - last-seen timestamp per topic persisted in DataStore — a socket death in
  *    Doze replays from there, so nothing is missed
  *  - message routing: click hermex://session/<key> -> postTurnFinished
@@ -154,6 +156,25 @@ class NtfySubscriptionService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * v0.8.4 insurance: if the system removes our task (some OEM/Graphene
+     * configs do this even to specialUse FGS), re-arm immediately. A service
+     * whose FGS notification is currently showing is allowed to restart itself
+     * from here; if the platform refuses, the START_STICKY redelivery or the
+     * next app launch picks the rail back up. Never crash the receiver path.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        DebugLog.log("NTFY", "Sub", "task removed — attempting re-arm")
+        runCatching {
+            startForegroundService(
+                Intent(this, NtfySubscriptionService::class.java),
+            )
+        }.onFailure {
+            DebugLog.log("NTFY", "Sub", "re-arm refused: ${it.message}")
+        }
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
         destroyed = true

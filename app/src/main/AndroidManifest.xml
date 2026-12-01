@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- v0.8.4: the ntfy subscription moved dataSync -> specialUse. Android 14+
+         force-stops dataSync FGS on swipe-to-kill, which silently killed push
+         delivery every time the app was closed (Jeff's field test 2026-11-30).
+         specialUse is exempt from the task-removal kill and the ~6h time limit. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Audit finding (2026-10-17): allowBackup=true plus <include domain="database"/> shipped
@@ -68,7 +74,26 @@
             android:name=".notify.NtfySubscriptionService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <!-- Play requires a justification for specialUse; this is the honest one. -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Persistent WebSocket listener for the user's self-hosted ntfy push topics (chat turn-finished, cron, alerts). No work is performed while no message arrives; a low-importance ongoing notification is shown." />
+        </service>
+
+        <!-- v0.8.4: re-arm the push rail after reboot — before this it only
+             started from MainActivity, so a phone restart meant zero pushes
+             until the app was opened again. -->
+        <receiver
+            android:name=".notify.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- v0.5.4: phone-assistant role (Hermex as the assistant app).
              The system binds the interaction service (hence BIND permission +

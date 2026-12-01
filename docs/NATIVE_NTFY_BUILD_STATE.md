@@ -87,3 +87,25 @@ check v3 CI/release flow BEFORE pushing (see Phase 3 notes when reached).
 ## Test cron (Phase 4 recipe)
 hermes cron create "5m" --name "ntfy-native test" --no-agent --script ntfy-rail-test.sh --deliver ntfy --repeat 1
 (script exists pattern: ~/.hermes/scripts/) → expect: Hermex notification (NOT ntfy app).
+
+## v0.8.4 (vc65) — 2026-11-30: swipe-to-kill push fix (field-reported)
+SYMPTOM (Jeff, 10a): turn-finished push arrived when the app was backgrounded,
+never after swipe-close. Server side proven fine: turnwatch published the test
+turn to hermes-sessions twice (topic poll verified) — the phone just wasn't listening.
+ROOT CAUSES (all three were real, stacked):
+  1. NtfySubscriptionService FGS type was dataSync → Android 14+ force-stops
+     dataSync FGS on task removal. Push rail died with the swipe. No boot
+     receiver either: after reboot, zero pushes until manual app open.
+  2. turnwatch INTERACTIVE lacked "gui" (Hermex/dashboard leases are
+     platform=gui) → watched chats got the app card AND a server push (dup).
+     Fixed server-side in hermes-ops a4688e1 + hermes-ops.service restart.
+  3. turnwatch publishes click=hermesagent://session/<id> (TURNWATCH_CLICK_SCHEME)
+     but postNtfyMessage only parsed hermex://session/ → every server push lost
+     its deep link and tapped to the session list. App now accepts both schemes.
+FIXES: manifest specialUse FGS (+PROPERTY_SPECIAL_USE_FGS_SUBTYPE,
+FOREGROUND_SERVICE_SPECIAL_USE, RECEIVE_BOOT_COMPLETED), BootReceiver
+(BOOT/LOCKED_BOOT/MY_PACKAGE_REPLACED), onTaskRemoved re-arm insurance,
+dual-scheme click parse. Version bump 0.8.4/65 in-commit.
+VERIFY (device, after Obtainium update): backgrounded push unchanged;
+swipe-close → long turn → push AT completion; reboot → publish test lands
+without opening the app; tap push → opens that exact chat.
